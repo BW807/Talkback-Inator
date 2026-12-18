@@ -21,20 +21,24 @@ public:
         int AMP_SD_PIN,
         int LED_PIN,
 
+        int TRIG_PIN,
+        int ECHO_PIN,
+
         int SAMPLE_RATE,
         int SAMPLE_BUFFER_SIZE,
         int RECORD_SECONDS,
         const char* OUTPUT_FILE
     );
     void writeWavHeader(File &f, uint32_t dataSize);
-    bool record(int initdistance, int trigPin, int echoPin);
+    bool record(int initdistance);
     void playback();
     bool sendToFlask(const char* serverUrl);
     bool sendAndPlayDirect(const char* serverUrl);
-    float readDistance(int trigPin, int echoPin);
+    float readDistance();
 private:
     int I2S_MIC_SCK, I2S_MIC_WS, I2S_MIC_SD;
-    int I2S_SPK_BCK, I2S_SPK_WS, I2S_SPK_DATA, AMP_SD_PIN, LED_PIN;
+    int I2S_SPK_BCK, I2S_SPK_WS, I2S_SPK_DATA;
+    int  AMP_SD_PIN, LED_PIN, TRIG_PIN, ECHO_PIN;
     int SAMPLE_RATE, SAMPLE_BUFFER_SIZE, RECORD_SECONDS;
     const char* OUTPUT_FILE;
 };
