@@ -9,13 +9,14 @@ HardwareManager::HardwareManager(
     int I2S_SPK_WS,
     int I2S_SPK_DATA,
     int AMP_SD_PIN,
+    int LED_PIN,
 
     int SAMPLE_RATE,
     int SAMPLE_BUFFER_SIZE,
     int RECORD_SECONDS,
     const char* OUTPUT_FILE
 )
- {
+{
     this->I2S_MIC_SCK = I2S_MIC_SCK;
     this->I2S_MIC_WS  = I2S_MIC_WS;
     this->I2S_MIC_SD  = I2S_MIC_SD;
@@ -24,11 +25,12 @@ HardwareManager::HardwareManager(
     this->I2S_SPK_WS   = I2S_SPK_WS;
     this->I2S_SPK_DATA = I2S_SPK_DATA;
     this->AMP_SD_PIN   = AMP_SD_PIN;
+    this->LED_PIN      = LED_PIN;
 
-    this->SAMPLE_RATE         = SAMPLE_RATE;
-    this->SAMPLE_BUFFER_SIZE  = SAMPLE_BUFFER_SIZE;
-    this->RECORD_SECONDS      = RECORD_SECONDS;
-    this->OUTPUT_FILE         = OUTPUT_FILE;
+    this->SAMPLE_RATE        = SAMPLE_RATE;
+    this->SAMPLE_BUFFER_SIZE = SAMPLE_BUFFER_SIZE;
+    this->RECORD_SECONDS     = RECORD_SECONDS;
+    this->OUTPUT_FILE        = OUTPUT_FILE;
 }
 
 void HardwareManager::writeWavHeader(File &f, uint32_t dataSize) {
@@ -56,10 +58,17 @@ void HardwareManager::writeWavHeader(File &f, uint32_t dataSize) {
     f.write((uint8_t *)&dataSize,   4);
 }
 
-void HardwareManager::record(int buttonPin) {
+bool HardwareManager::record(int initdistance, int trigPin, int echoPin) {
+    delayMicroseconds(5000);
+    if (!(initdistance > 10 && initdistance < 20)) {
+        return false;
+    }
+
     // Muting transistor
     pinMode(AMP_SD_PIN, OUTPUT);
     digitalWrite(AMP_SD_PIN, HIGH);
+    pinMode(LED_PIN, OUTPUT);
+    digitalWrite(LED_PIN, LOW);
 
     i2s_config_t mic_cfg = {
         .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX),
@@ -90,21 +99,28 @@ void HardwareManager::record(int buttonPin) {
     File f = LittleFS.open(OUTPUT_FILE, FILE_WRITE);
     writeWavHeader(f, 0);
 
-    Serial.println("Hold button to record...");
-    
-    pinMode(buttonPin, INPUT_PULLUP);
+    Serial.println("recording...");
 
     int32_t raw[SAMPLE_BUFFER_SIZE];
     int16_t pcm[SAMPLE_BUFFER_SIZE];
-    float   filtered      = 0.0f;
-    
+    float   filtered = 0.0f;
+
     // change record_seconds for a longer maximum recording file. Default is 10 sec
-    uint32_t maxSamples = SAMPLE_RATE * RECORD_SECONDS; 
+    uint32_t maxSamples = SAMPLE_RATE * RECORD_SECONDS;
     uint32_t written    = 0;
 
-    while (written < maxSamples && digitalRead(buttonPin) == LOW) {
+    unsigned long lastInRange = millis();
+    while (written < maxSamples) {
+        int distance = readDistance(trigPin, echoPin);
+        digitalWrite(LED_PIN, HIGH);
+        if (distance > 10 && distance < 20) {
+            lastInRange = millis();                 // good reading, restart the timer
+        } else if (millis() - lastInRange >= 2000) {
+            break;                                  // out of range for 2 seconds, so stop
+        }
+
         size_t bytes_read = 0;
-        i2s_read(I2S_NUM_0, raw, sizeof(raw), &bytes_read, portMAX_DELAY);
+        i2s_read(I2S_NUM_0, raw, sizeof(raw), &bytes_read, pdMS_TO_TICKS(50));
 
         int n = bytes_read / sizeof(int32_t);
         for (int i = 0; i < n; i++) {
@@ -117,20 +133,22 @@ void HardwareManager::record(int buttonPin) {
         f.write((uint8_t *)pcm, toWrite * sizeof(int16_t));
         written += toWrite;
     }
+    digitalWrite(LED_PIN, LOW);
 
     uint32_t dataSize = written * sizeof(int16_t);
-    f.seek(4);  
-    uint32_t chunkSize = 36 + dataSize; 
+    f.seek(4);
+    uint32_t chunkSize = 36 + dataSize;
     f.write((uint8_t *)&chunkSize, 4);
-    
-    f.seek(40); 
+
+    f.seek(40);
     f.write((uint8_t *)&dataSize, 4);
     f.close();
 
     i2s_driver_uninstall(I2S_NUM_0);
-    
+
     float actualSeconds = (float)written / SAMPLE_RATE;
     Serial.printf("Recorded %u samples (%.2f seconds) → %s\n", written, actualSeconds, OUTPUT_FILE);
+    return true;
 }
 
 bool HardwareManager::sendAndPlayDirect(const char* serverUrl) {
@@ -247,6 +265,18 @@ bool HardwareManager::sendAndPlayDirect(const char* serverUrl) {
     http.end();
     Serial.println("Playback complete!");
     return true;
+}
+
+float HardwareManager::readDistance(int trigPin, int echoPin) {
+  digitalWrite(trigPin, LOW);   // Set trig pin to low to ensure a clean pulse
+  delayMicroseconds(2);         // Delay for 2 microseconds
+  digitalWrite(trigPin, HIGH);  // Send a 10 microsecond pulse by setting trig pin to high
+  delayMicroseconds(10);
+  digitalWrite(trigPin, LOW);  // Set trig pin back to low
+
+  // Measure the pulse width of the echo pin and calculate the distance value
+  float distance = pulseIn(echoPin, HIGH, 30000) / 58.00;  // Formula: (340m/s * 1us) / 2
+  return distance;
 }
 
 /*

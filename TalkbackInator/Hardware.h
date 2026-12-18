@@ -19,6 +19,7 @@ public:
         int I2S_SPK_WS,
         int I2S_SPK_DATA,
         int AMP_SD_PIN,
+        int LED_PIN,
 
         int SAMPLE_RATE,
         int SAMPLE_BUFFER_SIZE,
@@ -26,13 +27,14 @@ public:
         const char* OUTPUT_FILE
     );
     void writeWavHeader(File &f, uint32_t dataSize);
-    void record(int buttonPin);
+    bool record(int initdistance, int trigPin, int echoPin);
     void playback();
     bool sendToFlask(const char* serverUrl);
     bool sendAndPlayDirect(const char* serverUrl);
+    float readDistance(int trigPin, int echoPin);
 private:
     int I2S_MIC_SCK, I2S_MIC_WS, I2S_MIC_SD;
-    int I2S_SPK_BCK, I2S_SPK_WS, I2S_SPK_DATA, AMP_SD_PIN;
+    int I2S_SPK_BCK, I2S_SPK_WS, I2S_SPK_DATA, AMP_SD_PIN, LED_PIN;
     int SAMPLE_RATE, SAMPLE_BUFFER_SIZE, RECORD_SECONDS;
     const char* OUTPUT_FILE;
 };
